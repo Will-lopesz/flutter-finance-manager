@@ -1,5 +1,7 @@
 import '../core/cycle.dart';
 import '../core/money.dart';
+import 'billing_cycle_resolver.dart';
+import 'installment_scheduler.dart';
 import 'models/credit_card.dart';
 import 'models/recurring_template.dart';
 import 'models/transaction.dart';
@@ -111,6 +113,69 @@ class GoalStatus {
 
 Money _targetOf(Money income, double pct) =>
     Money((income.cents * pct).round());
+
+/// Ciclos em que uma compra parcelada faria os gastos fixos passarem do teto
+/// (`fixedCap`). Projeta cada ciclo que a parcela ocupa com a compra incluída e
+/// compara `fixedSpending` ao teto. Vazio quando: não é parcelada (`count<=1`),
+/// não é de cartão, teto indefinido (`<=0`), cartão não encontrado, ou a compra
+/// é de terceiro (não entra nos fixos do usuário — vira a-receber).
+///
+/// Usado no lançamento pra avisar (não bloquear) antes de confirmar.
+List<YearMonth> installmentCyclesOverFixedCap({
+  required Transaction prospective,
+  required Money fixedCap,
+  required Money income,
+  required List<CreditCard> cards,
+  required List<Transaction> existingTransactions,
+  required List<RecurringTemplate> recurringTemplates,
+  required Map<int, Money> recurringOverrides,
+  required Map<int, Money> invoiceOverrides,
+  required int payday,
+  required int selfPersonId,
+}) {
+  if (prospective.installmentCount <= 1) return const [];
+  if (prospective.sourceType != SourceType.card) return const [];
+  if (fixedCap.cents <= 0) return const [];
+  if (prospective.personId != selfPersonId) return const [];
+  CreditCard? card;
+  for (final c in cards) {
+    if (c.id == prospective.sourceId) {
+      card = c;
+      break;
+    }
+  }
+  if (card == null) return const [];
+
+  final resolution = resolveBillingCycle(
+    purchaseDate: prospective.date,
+    closingDay: card.closingDay,
+    dueDay: card.dueDay,
+    payday: payday,
+  );
+  final installments = scheduleInstallments(
+    mode: InstallmentInputMode.total,
+    amount: prospective.amount,
+    count: prospective.installmentCount,
+    firstCycle: resolution.cycle,
+  );
+  final txs = [...existingTransactions, prospective];
+  final over = <YearMonth>[];
+  for (final inst in installments) {
+    final budget = projectCycle(
+      cycle: inst.cycle,
+      income: income,
+      cards: cards,
+      transactions: txs,
+      recurringTemplates: recurringTemplates,
+      recurringOverrides: recurringOverrides,
+      invoiceOverrides: invoiceOverrides,
+      payday: payday,
+      selfPersonId: selfPersonId,
+    );
+    if (budget.fixedSpending.cents > fixedCap.cents) over.add(inst.cycle);
+  }
+  return over;
+}
 
 /// Aporte-que-conta (self, isSavings && savingsCountsToGoal) de um ciclo,
 /// reaproveitando a projeção do orçamento (campo `goalSavings`).

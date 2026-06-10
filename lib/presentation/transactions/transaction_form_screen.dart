@@ -8,11 +8,14 @@ import '../../core/theme/tokens.dart';
 import '../../core/widgets/app_scaffold.dart';
 import '../../core/widgets/picker_field.dart';
 import '../../domain/billing_cycle_resolver.dart';
+import '../../domain/goal_calculator.dart';
 import '../../domain/installment_scheduler.dart';
 import '../../domain/models/transaction.dart' as domain;
 import '../cards/cards_providers.dart';
 import '../providers.dart';
+import '../recurring/recurring_providers.dart';
 import '../registry/registry_providers.dart';
+import 'transactions_screen.dart';
 
 const _monthsPt = [
   'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
@@ -87,6 +90,54 @@ class _TransactionFormScreenState
     if (!_formKey.currentState!.validate()) return;
     if (_sourceId == null || _categoryId == null || _personId == null) return;
 
+    // Compra parcelada ocupa o teto de gastos fixos enquanto dura. Se estourar
+    // o teto em algum ciclo, avisa (não bloqueia) antes de confirmar. Só em
+    // lançamento novo de cartão parcelado, do próprio usuário, com renda
+    // definida (edição não recheca pra não duplicar a compra na projeção).
+    if (widget.transaction == null &&
+        _sourceType == domain.SourceType.card &&
+        _installmentCount > 1 &&
+        !_isSavings) {
+      final settings = ref.read(settingsProvider).value;
+      final persons = ref.read(personsProvider).value ?? const [];
+      final selfId = persons.where((p) => p.isSelf).firstOrNull?.id ?? -1;
+      if (settings != null &&
+          _personId == selfId &&
+          !settings.defaultIncome.isZero) {
+        final fixedCap = Money(
+            (settings.defaultIncome.cents * settings.fixedCapPct).round());
+        final prospective = domain.Transaction(
+          id: 1 << 30, // sentinela positivo: não colide com ids reais
+          amount: _totalAmount!,
+          sourceType: _sourceType,
+          sourceId: _sourceId!,
+          categoryId: _categoryId!,
+          description: _descriptionController.text.trim(),
+          personId: _personId!,
+          date: _date,
+          installmentCount: _installmentCount,
+        );
+        final over = installmentCyclesOverFixedCap(
+          prospective: prospective,
+          fixedCap: fixedCap,
+          income: settings.defaultIncome,
+          cards: ref.read(cardsProvider).value ?? const [],
+          existingTransactions: ref.read(transactionsProvider).value ?? const [],
+          recurringTemplates:
+              ref.read(recurringTemplatesProvider).value ?? const [],
+          recurringOverrides: const {},
+          invoiceOverrides: const {},
+          payday: settings.payday,
+          selfPersonId: selfId,
+        );
+        if (over.isNotEmpty) {
+          if (!mounted) return;
+          final proceed = await _confirmOverFixedCap(over, fixedCap);
+          if (proceed != true) return;
+        }
+      }
+    }
+
     await ref.read(repositoryProvider).upsertTransaction(
           id: widget.transaction?.id,
           amount: _totalAmount!,
@@ -102,6 +153,33 @@ class _TransactionFormScreenState
           savingsCountsToGoal: _savingsCountsToGoal,
         );
     if (mounted) Navigator.of(context).pop();
+  }
+
+  /// Aviso (não-bloqueante) de estouro do teto de gastos fixos pela parcela.
+  Future<bool?> _confirmOverFixedCap(
+      List<YearMonth> cycles, Money fixedCap) {
+    final t = Theme.of(context).extension<AppTokens>()!;
+    final lista = cycles.map(_cycleLabel).join(', ');
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Estoura o teto de gastos fixos'),
+        content: Text(
+          'Esta compra parcelada faz seus gastos fixos passarem do teto '
+          '(${formatBrl(fixedCap)}) em: $lista.\n\n'
+          'Parcelas ocupam o teto enquanto duram. Quer lançar mesmo assim?',
+          style: TextStyle(color: t.textSecondary),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Lançar mesmo assim')),
+        ],
+      ),
+    );
   }
 
   Future<void> _pickDate() async {

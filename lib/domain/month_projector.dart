@@ -19,11 +19,13 @@ class CycleBudget {
   /// Invariante: `fixedSpending + dailySpending == selfSpending`.
   final Money selfSpending;
 
-  /// Gastos fixos/recorrentes do usuário (recorrentes de conta e cartão).
-  /// Comparado com o teto `salário × fixedCapPct`.
+  /// Gastos fixos/recorrentes do usuário (recorrentes de conta e cartão) +
+  /// parcelas em aberto (compra parcelada é compromisso enquanto dura).
+  /// Comparado com o teto `salário × fixedCapPct` — é ele que limita quanto
+  /// dá pra parcelar.
   final Money fixedSpending;
 
-  /// Gastos avulsos do usuário (lançamentos não-recorrentes).
+  /// Gastos avulsos do usuário (lançamentos à vista, não-recorrentes).
   /// Comparado com a meta `salário × dailyTargetPct`.
   final Money dailySpending;
 
@@ -107,9 +109,11 @@ CycleBudget projectCycle({
     ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
 
   // ---- Buckets do usuário ----
-  // Gastos: fixo = recorrente (conta OU cartão); dia-a-dia = avulso.
-  // Cobranças sintéticas de recorrente no cartão têm id negativo (ver
-  // invoice_calculator) -> são "fixo". Compras reais (id >= 0) -> "dia-a-dia".
+  // Fixo = recorrente (conta OU cartão) + PARCELA em aberto (count > 1).
+  // Dia-a-dia = compra à vista (count == 1). Cobranças sintéticas de
+  // recorrente no cartão têm id negativo (ver invoice_calculator) -> fixo.
+  // Parcela é compromisso enquanto dura -> ocupa o teto de fixos nos ciclos
+  // que ela cobre; o teto governa quanto dá pra parcelar.
   var fixedSpending = const Money(0);
   var dailySpending = const Money(0);
   var savings = const Money(0);
@@ -126,8 +130,10 @@ CycleBudget projectCycle({
         if (tx.savingsCountsToGoal) goalSavings += entry.amount;
       } else if (tx.id < 0) {
         fixedSpending += entry.amount; // recorrente sintético
+      } else if (tx.installmentCount > 1) {
+        fixedSpending += entry.amount; // parcela em aberto = compromisso fixo
       } else {
-        dailySpending += entry.amount; // compra avulsa
+        dailySpending += entry.amount; // compra à vista
       }
       // última parcela de um parcelamento -> libera no próximo ciclo
       if (tx.installmentCount > 1 &&

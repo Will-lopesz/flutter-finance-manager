@@ -389,20 +389,24 @@ class _PotCard extends StatelessWidget {
               ),
             ),
           const SizedBox(height: AppSpacing.md),
-          // Barra do objetivo com marco sinalizado.
+          // Antes do marco: barra enche até o MARCO (escala = marco), sem traço.
+          // Depois do marco: barra enche até o OBJETIVO (escala = objetivo), com
+          // o traço marcando onde o marco já ficou pra trás. As duas fases usam
+          // escalas diferentes; misturar (preencher na escala do marco e marcar
+          // na escala do objetivo) era o que fazia o traço mentir.
           Stack(
             alignment: Alignment.centerLeft,
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(5),
                 child: LinearProgressIndicator(
-                  value: reached ? status.goalProgress.clamp(0.0, 1.0) : progress,
+                  value: progress,
                   minHeight: 10,
                   backgroundColor: t.surfaceAlt,
                   color: reached ? t.positive : t.accent,
                 ),
               ),
-              if (!reached)
+              if (reached)
                 LayoutBuilder(
                   builder: (ctx, c) => Padding(
                     padding: EdgeInsets.only(left: c.maxWidth * markerAt - 1),

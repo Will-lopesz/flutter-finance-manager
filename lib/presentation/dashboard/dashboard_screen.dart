@@ -94,7 +94,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         itemCount: _pastCycles + 1 + _futureCycles,
         itemBuilder: (context, index) {
           final cycle = current.plusMonths(index - _pastCycles);
-          return _CyclePage(cycle: cycle, isCurrent: cycle == current);
+          return _CyclePage(
+            cycle: cycle,
+            isCurrent: cycle == current,
+            isPast: cycle.compareTo(current) < 0,
+          );
         },
       ),
     );
@@ -104,8 +108,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 class _CyclePage extends ConsumerWidget {
   final YearMonth cycle;
   final bool isCurrent;
+  final bool isPast;
 
-  const _CyclePage({required this.cycle, required this.isCurrent});
+  const _CyclePage({
+    required this.cycle,
+    required this.isCurrent,
+    required this.isPast,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -205,8 +214,8 @@ class _CyclePage extends ConsumerWidget {
             ],
           ),
         ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.1),
-        // Resumo das metas — só no ciclo atual.
-        if (isCurrent) ...[
+        // Resumo das metas — ciclo atual e futuros (planejar parcelas à frente).
+        if (!isPast) ...[
           const SizedBox(height: AppSpacing.md),
           if (ref.watch(goalStatusProvider(cycle)) case final GoalStatus s)
             _GoalsSummary(status: s),
@@ -388,17 +397,62 @@ class _GoalsSummary extends StatelessWidget {
                   _GoalRing(t: t, label: 'Fixos', goal: status.fixedCap),
                 ],
               ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                status.milestoneReached
-                    ? 'Pote ${formatBrl(status.lockedBalance)} · objetivo ${formatBrl(status.goalTarget)}'
-                    : 'Pote ${formatBrl(status.lockedBalance)} · marco ${formatBrl(status.milestoneTarget)}',
-                style: TextStyle(color: t.textSecondary, fontSize: 12),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _PoteStat(
+                    t: t,
+                    label: 'Pote',
+                    value: status.lockedBalance,
+                  ),
+                  _PoteStat(
+                    t: t,
+                    label: status.milestoneReached ? 'Objetivo' : 'Marco',
+                    value: status.milestoneReached
+                        ? status.goalTarget
+                        : status.milestoneTarget,
+                    muted: true,
+                  ),
+                ],
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Valor do pote/marco na linha-resumo do dashboard (rótulo em cima, valor
+/// grande embaixo). Usado num Row com spaceAround.
+class _PoteStat extends StatelessWidget {
+  final AppTokens t;
+  final String label;
+  final Money value;
+  final bool muted;
+  const _PoteStat({
+    required this.t,
+    required this.label,
+    required this.value,
+    this.muted = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(label, style: TextStyle(color: t.textSecondary, fontSize: 12)),
+        const SizedBox(height: 2),
+        Text(
+          formatBrl(value),
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: muted ? t.textSecondary : t.textPrimary,
+          ),
+        ),
+      ],
     );
   }
 }

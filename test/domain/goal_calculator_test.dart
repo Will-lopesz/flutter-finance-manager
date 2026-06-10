@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:manager/core/cycle.dart';
 import 'package:manager/core/money.dart';
 import 'package:manager/domain/goal_calculator.dart';
+import 'package:manager/domain/models/credit_card.dart';
 import 'package:manager/domain/models/transaction.dart';
 import 'package:manager/domain/models/recurring_template.dart';
 import 'package:manager/domain/month_projector.dart';
@@ -307,6 +308,67 @@ void main() {
           lockedWith([savingTx(id: 1, cents: 180000, date: DateTime(2026, 5, 20))]);
       expect(before.cents, 100000);
       expect(after.cents, 180000);
+    });
+  });
+
+  group('checagem de teto de fixos no parcelamento', () {
+    // income 5000, fixedCapPct 0.50 -> teto 2500. Cartão fecha 15, vence 20.
+    const card = CreditCard(id: 1, name: 'C', closingDay: 15, dueDay: 20);
+    const fixedCap = Money(250000);
+
+    Transaction parcela(int totalCents, int count) => Transaction(
+          id: 1 << 30,
+          amount: Money(totalCents),
+          sourceType: SourceType.card,
+          sourceId: 1,
+          categoryId: 1,
+          description: 'compra',
+          personId: selfId,
+          date: DateTime(2026, 6, 1),
+          installmentCount: count,
+        );
+
+    List<YearMonth> check(Transaction p) => installmentCyclesOverFixedCap(
+          prospective: p,
+          fixedCap: fixedCap,
+          income: income,
+          cards: const [card],
+          existingTransactions: const [],
+          recurringTemplates: const [],
+          recurringOverrides: const {},
+          invoiceOverrides: const {},
+          payday: payday,
+          selfPersonId: selfId,
+        );
+
+    test('parcela dentro do teto não sinaliza nada', () {
+      // 3000 em 3x -> 1000/ciclo < 2500
+      expect(check(parcela(300000, 3)), isEmpty);
+    });
+
+    test('parcela acima do teto sinaliza todos os ciclos ocupados', () {
+      // 9000 em 3x -> 3000/ciclo > 2500, nos 3 ciclos
+      expect(check(parcela(900000, 3)).length, 3);
+    });
+
+    test('compra à vista nunca sinaliza (só parcelado)', () {
+      expect(check(parcela(900000, 1)), isEmpty);
+    });
+
+    test('teto indefinido (renda 0) não sinaliza', () {
+      final over = installmentCyclesOverFixedCap(
+        prospective: parcela(900000, 3),
+        fixedCap: const Money(0),
+        income: const Money(0),
+        cards: const [card],
+        existingTransactions: const [],
+        recurringTemplates: const [],
+        recurringOverrides: const {},
+        invoiceOverrides: const {},
+        payday: payday,
+        selfPersonId: selfId,
+      );
+      expect(over, isEmpty);
     });
   });
 

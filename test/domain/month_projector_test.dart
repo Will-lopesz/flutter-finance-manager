@@ -239,6 +239,27 @@ void main() {
           budget.selfSpending.cents);
     });
 
+    test('parcela de cartão conta como FIXO (não dia-a-dia) enquanto dura', () {
+      final budget = projectCycle(
+        cycle: const YearMonth(2026, 6),
+        income: const Money(520000),
+        cards: const [nu],
+        transactions: [
+          // compra 30000 em 3x -> 10000/ciclo, 1ª parcela em jun
+          tx(id: 1, cents: 30000, date: DateTime(2026, 6, 1), installments: 3),
+          // compra à vista -> dia-a-dia
+          tx(id: 2, cents: 8000, date: DateTime(2026, 6, 2)),
+        ],
+        recurringTemplates: const [],
+        recurringOverrides: {},
+        invoiceOverrides: {},
+        payday: payday,
+        selfPersonId: selfId,
+      );
+      expect(budget.fixedSpending.cents, 10000); // parcela ocupa os fixos
+      expect(budget.dailySpending.cents, 8000); // só a compra à vista
+    });
+
     test('poupança e a-receber não vazam pros buckets de gasto', () {
       final budget = projectCycle(
         cycle: const YearMonth(2026, 6),
