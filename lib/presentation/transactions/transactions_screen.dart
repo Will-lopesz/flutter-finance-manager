@@ -31,12 +31,16 @@ class TransactionsScreen extends ConsumerWidget {
     final persons = ref.watch(personsProvider).value ?? [];
 
     String sourceName(domain.Transaction tx) {
-      if (tx.sourceType == domain.SourceType.card) {
-        return cards.where((c) => c.id == tx.sourceId).firstOrNull?.name ??
-            'Cartão removido';
+      switch (tx.sourceType) {
+        case domain.SourceType.card:
+          return cards.where((c) => c.id == tx.sourceId).firstOrNull?.name ??
+              'Cartão removido';
+        case domain.SourceType.account:
+          return accounts.where((a) => a.id == tx.sourceId).firstOrNull?.name ??
+              'Conta removida';
+        case domain.SourceType.reserve:
+          return 'Reserva de emergência';
       }
-      return accounts.where((a) => a.id == tx.sourceId).firstOrNull?.name ??
-          'Conta removida';
     }
 
     return AppScaffold(
@@ -121,9 +125,14 @@ class TransactionsScreen extends ConsumerWidget {
                           child: Row(
                             children: [
                               Icon(
-                                tx.sourceType == domain.SourceType.card
-                                    ? LucideIcons.creditCard
-                                    : LucideIcons.landmark,
+                                switch (tx.sourceType) {
+                                  domain.SourceType.card =>
+                                    LucideIcons.creditCard,
+                                  domain.SourceType.account =>
+                                    LucideIcons.landmark,
+                                  domain.SourceType.reserve =>
+                                    LucideIcons.shield,
+                                },
                                 color: t.accent,
                                 size: 20,
                               ),

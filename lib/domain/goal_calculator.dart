@@ -177,29 +177,32 @@ List<YearMonth> installmentCyclesOverFixedCap({
   return over;
 }
 
-/// Aporte-que-conta (self, isSavings && savingsCountsToGoal) de um ciclo,
-/// reaproveitando a projeção do orçamento (campo `goalSavings`).
+/// Variação do pote num ciclo: aportes-que-contam (self, isSavings &&
+/// savingsCountsToGoal) MENOS pagamentos feitos pela reserva de emergência.
+/// Reaproveita a projeção do orçamento (`goalSavings` e `reserveWithdrawals`).
 /// Nota: usa o valor default das recorrentes (overrides por ciclo de aporte
 /// são raros e não são reidratados aqui).
-Money _goalSavingsAt(
+Money _potDeltaAt(
   YearMonth cycle, {
   required List<CreditCard> cards,
   required List<Transaction> transactions,
   required List<RecurringTemplate> recurringTemplates,
   required int payday,
   required int selfPersonId,
-}) =>
-    projectCycle(
-      cycle: cycle,
-      income: const Money(0), // não afeta goalSavings
-      cards: cards,
-      transactions: transactions,
-      recurringTemplates: recurringTemplates,
-      recurringOverrides: const {},
-      invoiceOverrides: const {},
-      payday: payday,
-      selfPersonId: selfPersonId,
-    ).goalSavings;
+}) {
+  final budget = projectCycle(
+    cycle: cycle,
+    income: const Money(0), // não afeta goalSavings/reserveWithdrawals
+    cards: cards,
+    transactions: transactions,
+    recurringTemplates: recurringTemplates,
+    recurringOverrides: const {},
+    invoiceOverrides: const {},
+    payday: payday,
+    selfPersonId: selfPersonId,
+  );
+  return budget.goalSavings - budget.reserveWithdrawals;
+}
 
 /// Saldo do pote: `base + Σ aportes-que-contam` de ciclos fechados no
 /// intervalo `[âncora, cicloAtual)`; o ciclo atual fica como contribuição em
@@ -214,7 +217,7 @@ InvestedBalance investedBalance({
   required int payday,
   required int selfPersonId,
 }) {
-  Money savingsAt(YearMonth cycle) => _goalSavingsAt(
+  Money savingsAt(YearMonth cycle) => _potDeltaAt(
         cycle,
         cards: cards,
         transactions: transactions,

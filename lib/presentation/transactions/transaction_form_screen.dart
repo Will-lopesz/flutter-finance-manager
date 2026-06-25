@@ -295,43 +295,60 @@ class _TransactionFormScreenState
                   icon: Icon(LucideIcons.landmark, size: 16),
                   label: Text('Conta'),
                 ),
+                ButtonSegment(
+                  value: domain.SourceType.reserve,
+                  icon: Icon(LucideIcons.shield, size: 16),
+                  label: Text('Reserva'),
+                ),
               ],
               selected: {_sourceType},
               onSelectionChanged: (s) => setState(() {
                 _sourceType = s.first;
-                _sourceId = null; // origem muda de lista
+                if (_sourceType == domain.SourceType.reserve) {
+                  // Reserva é dinheiro seu, abate do pote: sem origem a escolher,
+                  // sempre seu, à vista, e não é "poupança".
+                  _sourceId = 0; // sentinela: reserva não tem id de origem
+                  _personId =
+                      persons.where((p) => p.isSelf).firstOrNull?.id ?? _personId;
+                  _installmentCount = 1;
+                  _isSavings = false;
+                } else {
+                  _sourceId = null; // origem muda de lista
+                }
               }),
             ),
             const SizedBox(height: AppSpacing.md),
-            PickerFormField<int>(
-              key: ValueKey(_sourceType), // reseta ao trocar o tipo
-              label:
-                  _sourceType == domain.SourceType.card ? 'Cartão' : 'Conta',
-              sheetTitle: _sourceType == domain.SourceType.card
-                  ? 'Escolher cartão'
-                  : 'Escolher conta',
-              prefixIcon: _sourceType == domain.SourceType.card
-                  ? LucideIcons.creditCard
-                  : LucideIcons.landmark,
-              initialValue: _sourceId,
-              options: [
-                if (_sourceType == domain.SourceType.card)
-                  for (final c in cards)
-                    PickerOption(
-                        value: c.id,
-                        label: c.name,
-                        icon: LucideIcons.creditCard)
-                else
-                  for (final a in accounts)
-                    PickerOption(
-                        value: a.id,
-                        label: a.name,
-                        icon: LucideIcons.landmark),
-              ],
-              onChanged: (v) => setState(() => _sourceId = v),
-              validator: (v) => v == null ? 'Escolha a origem' : null,
-            ),
-            const SizedBox(height: AppSpacing.md),
+            if (_sourceType != domain.SourceType.reserve) ...[
+              PickerFormField<int>(
+                key: ValueKey(_sourceType), // reseta ao trocar o tipo
+                label:
+                    _sourceType == domain.SourceType.card ? 'Cartão' : 'Conta',
+                sheetTitle: _sourceType == domain.SourceType.card
+                    ? 'Escolher cartão'
+                    : 'Escolher conta',
+                prefixIcon: _sourceType == domain.SourceType.card
+                    ? LucideIcons.creditCard
+                    : LucideIcons.landmark,
+                initialValue: _sourceId,
+                options: [
+                  if (_sourceType == domain.SourceType.card)
+                    for (final c in cards)
+                      PickerOption(
+                          value: c.id,
+                          label: c.name,
+                          icon: LucideIcons.creditCard)
+                  else
+                    for (final a in accounts)
+                      PickerOption(
+                          value: a.id,
+                          label: a.name,
+                          icon: LucideIcons.landmark),
+                ],
+                onChanged: (v) => setState(() => _sourceId = v),
+                validator: (v) => v == null ? 'Escolha a origem' : null,
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
             PickerFormField<int>(
               label: 'Categoria',
               sheetTitle: 'Escolher categoria',
@@ -346,34 +363,37 @@ class _TransactionFormScreenState
               validator: (v) => v == null ? 'Escolha a categoria' : null,
             ),
             const SizedBox(height: AppSpacing.md),
-            // Pessoa: 4 opções -> chips na tela, sem sheet.
-            Text('De quem é',
-                style: TextStyle(color: t.textSecondary, fontSize: 13)),
-            const SizedBox(height: AppSpacing.sm),
-            Wrap(
-              spacing: AppSpacing.sm,
-              children: [
-                for (final p in persons)
-                  ChoiceChip(
-                    label: Text(p.name),
-                    selected: _personId == p.id,
-                    onSelected: (_) => setState(() => _personId = p.id),
-                    selectedColor: t.glow,
-                    labelStyle: TextStyle(
-                        color:
-                            _personId == p.id ? t.accent : t.textSecondary),
-                    shape: RoundedRectangleBorder(
-                      borderRadius:
-                          BorderRadius.circular(AppSpacing.radiusPill),
-                      side: BorderSide(
-                          color: _personId == p.id
-                              ? t.accent
-                              : t.textSecondary.withValues(alpha: 0.3)),
+            // Pessoa: 4 opções -> chips na tela, sem sheet. Reserva é sempre
+            // sua (abate do seu pote), então o seletor some.
+            if (_sourceType != domain.SourceType.reserve) ...[
+              Text('De quem é',
+                  style: TextStyle(color: t.textSecondary, fontSize: 13)),
+              const SizedBox(height: AppSpacing.sm),
+              Wrap(
+                spacing: AppSpacing.sm,
+                children: [
+                  for (final p in persons)
+                    ChoiceChip(
+                      label: Text(p.name),
+                      selected: _personId == p.id,
+                      onSelected: (_) => setState(() => _personId = p.id),
+                      selectedColor: t.glow,
+                      labelStyle: TextStyle(
+                          color:
+                              _personId == p.id ? t.accent : t.textSecondary),
+                      shape: RoundedRectangleBorder(
+                        borderRadius:
+                            BorderRadius.circular(AppSpacing.radiusPill),
+                        side: BorderSide(
+                            color: _personId == p.id
+                                ? t.accent
+                                : t.textSecondary.withValues(alpha: 0.3)),
+                      ),
                     ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.md),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
             TextFormField(
               controller: _descriptionController,
               textCapitalization: TextCapitalization.sentences,
@@ -383,26 +403,30 @@ class _TransactionFormScreenState
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
-            SwitchListTile(
-              value: _isSavings,
-              onChanged: (v) => setState(() => _isSavings = v),
-              title: const Text('É poupança'),
-              subtitle: Text('Aporte avulso (Caixinha/Reserva)',
-                  style: TextStyle(color: t.textSecondary, fontSize: 12)),
-              activeTrackColor: t.accent,
-              contentPadding: EdgeInsets.zero,
-            ),
-            if (_isSavings)
+            // Poupança não se aplica a pagamento pela reserva (já é saída do pote).
+            if (_sourceType != domain.SourceType.reserve) ...[
               SwitchListTile(
-                value: _savingsCountsToGoal,
-                onChanged: (v) => setState(() => _savingsCountsToGoal = v),
-                title: const Text('Conta pra meta de patrimônio'),
-                subtitle: Text('Soma no pote (6×/93×). Desligue se a reserva é '
-                    'pra outro motivo.',
+                value: _isSavings,
+                onChanged: (v) => setState(() => _isSavings = v),
+                title: const Text('É poupança'),
+                subtitle: Text('Aporte avulso (Caixinha/Reserva)',
                     style: TextStyle(color: t.textSecondary, fontSize: 12)),
                 activeTrackColor: t.accent,
                 contentPadding: EdgeInsets.zero,
               ),
+              if (_isSavings)
+                SwitchListTile(
+                  value: _savingsCountsToGoal,
+                  onChanged: (v) => setState(() => _savingsCountsToGoal = v),
+                  title: const Text('Conta pra meta de patrimônio'),
+                  subtitle: Text(
+                      'Soma no pote (6×/93×). Desligue se a reserva é '
+                      'pra outro motivo.',
+                      style: TextStyle(color: t.textSecondary, fontSize: 12)),
+                  activeTrackColor: t.accent,
+                  contentPadding: EdgeInsets.zero,
+                ),
+            ],
             const SizedBox(height: AppSpacing.sm),
             OutlinedButton.icon(
               onPressed: _pickDate,
@@ -435,7 +459,12 @@ class _TransactionFormScreenState
 
   Widget _buildCycleInfo(AppTokens t, List cards, int payday) {
     final lines = <String>[];
-    if (_sourceType == domain.SourceType.account) {
+    if (_sourceType == domain.SourceType.reserve) {
+      final cycle = cycleForDueDate(_date, payday: payday);
+      lines.add('Abate da reserva de emergência (pote das Metas) · '
+          'ciclo ${_cycleLabel(cycle)}');
+      lines.add('Não entra no "posso gastar" do mês.');
+    } else if (_sourceType == domain.SourceType.account) {
       final cycle = cycleForDueDate(_date, payday: payday);
       lines.add('Sai do ciclo ${_cycleLabel(cycle)}');
     } else if (_sourceId != null) {

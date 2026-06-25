@@ -36,6 +36,10 @@ class CycleBudget {
   /// (`savingsCountsToGoal`). Base do saldo acumulado do pote.
   final Money goalSavings;
 
+  /// Pagamentos feitos com a reserva de emergência neste ciclo. Abatem o pote
+  /// (saldo guardado), nunca o "posso gastar" do mês nem as faturas.
+  final Money reserveWithdrawals;
+
   /// Fatura de cada cartão no ciclo (todas as pessoas — pra pagar o banco).
   final List<Invoice> invoices;
 
@@ -55,6 +59,7 @@ class CycleBudget {
     required this.dailySpending,
     required this.savings,
     required this.goalSavings,
+    required this.reserveWithdrawals,
     required this.invoices,
     required this.recurring,
     required this.endingReleases,
@@ -118,6 +123,7 @@ CycleBudget projectCycle({
   var dailySpending = const Money(0);
   var savings = const Money(0);
   var goalSavings = const Money(0);
+  var reserveWithdrawals = const Money(0);
   var endingReleases = const Money(0);
 
   // Parcelas de cartão do usuário neste ciclo (vêm das faturas).
@@ -156,6 +162,15 @@ CycleBudget projectCycle({
     }
   }
 
+  // Pagamentos com a reserva de emergência: abatem o pote, fora do orçamento
+  // do mês (não entram em gastos, poupança nem faturas). Ciclo pela data.
+  for (final tx in transactions) {
+    if (tx.sourceType != SourceType.reserve) continue;
+    if (tx.personId != selfPersonId) continue;
+    if (cycleForDueDate(tx.date, payday: payday) != cycle) continue;
+    reserveWithdrawals += tx.amount;
+  }
+
   // Recorrentes do usuário em CONTA (as de cartão já entraram pelos
   // entries das faturas — contar de novo dobraria) — fixo.
   for (final instance in recurring) {
@@ -189,6 +204,7 @@ CycleBudget projectCycle({
     dailySpending: dailySpending,
     savings: savings,
     goalSavings: goalSavings,
+    reserveWithdrawals: reserveWithdrawals,
     invoices: invoices,
     recurring: recurring,
     endingReleases: endingReleases,

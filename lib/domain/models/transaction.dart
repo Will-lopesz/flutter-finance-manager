@@ -1,7 +1,9 @@
 import '../../core/money.dart';
 
-/// De onde saiu o dinheiro: cartão de crédito ou conta (pix/débito/boleto).
-enum SourceType { card, account }
+/// De onde saiu o dinheiro: cartão de crédito, conta (pix/débito/boleto) ou
+/// a reserva de emergência (abate direto do pote de patrimônio das Metas —
+/// não toca o "posso gastar" do mês).
+enum SourceType { card, account, reserve }
 
 /// Lançamento. `personId` é o atributo de cobrança: se a pessoa não for a
 /// `isSelf`, o valor vira "a receber" — mas a fatura do cartão soma tudo.

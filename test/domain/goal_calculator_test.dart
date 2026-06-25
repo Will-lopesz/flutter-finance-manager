@@ -39,6 +39,22 @@ void main() {
         savingsCountsToGoal: countsToGoal,
       );
 
+  Transaction reserveTx({
+    required int id,
+    required int cents,
+    required DateTime date,
+  }) =>
+      Transaction(
+        id: id,
+        amount: Money(cents),
+        sourceType: SourceType.reserve,
+        sourceId: 0,
+        categoryId: 1,
+        description: 'reserva$id',
+        personId: selfId,
+        date: date,
+      );
+
   CycleBudget budgetFor(YearMonth cycle, List<Transaction> txs,
           List<RecurringTemplate> tpls) =>
       projectCycle(
@@ -253,6 +269,38 @@ void main() {
         selfPersonId: selfId,
       );
       expect(status.lockedBalance.cents, 100000); // só o que conta
+    });
+
+    test('pagamento pela reserva abate o pote (saída do saldo guardado)', () {
+      final txs = [
+        savingTx(id: 1, cents: 100000, date: DateTime(2026, 5, 20)), // aporte mai
+        reserveTx(id: 2, cents: 30000, date: DateTime(2026, 5, 22)), // saída mai (fechado)
+        reserveTx(id: 3, cents: 20000, date: DateTime(2026, 6, 20)), // saída jun (aberto)
+      ];
+      final cfg = GoalConfig(
+        savingsTargetPct: 0.20,
+        fixedCapPct: 0.50,
+        dailyTargetPct: 0.30,
+        milestoneMultiple: 6,
+        goalMultiple: 93,
+        investedAnchor: const YearMonth(2026, 5),
+      );
+      final cycle = const YearMonth(2026, 6);
+      final status = calculateGoals(
+        currentCycle: cycle,
+        defaultIncome: income,
+        config: cfg,
+        currentBudget: budgetFor(cycle, txs, const []),
+        cards: const [],
+        transactions: txs,
+        recurringTemplates: const [],
+        payday: payday,
+        selfPersonId: selfId,
+      );
+      // travado: mai = aporte 100k − retirada 30k = 70k
+      expect(status.lockedBalance.cents, 70000);
+      // aberto: jun só tem retirada 20k -> −20k
+      expect(status.openContribution.cents, -20000);
     });
 
     test('marco atingido quando saldo >= milestoneTarget', () {
