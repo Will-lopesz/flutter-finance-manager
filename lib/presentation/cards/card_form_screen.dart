@@ -6,7 +6,7 @@ import '../../core/theme/tokens.dart';
 import '../../core/widgets/app_scaffold.dart';
 import '../../core/widgets/picker_field.dart';
 import '../../domain/models/credit_card.dart';
-import '../providers.dart';
+import 'card_form_view_model.dart';
 
 /// Form de cartão: cria (card == null) ou edita. Dias via dropdown 1–31 —
 /// inválido é impossível por construção.
@@ -40,19 +40,32 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    await ref.read(repositoryProvider).upsertCard(
+    // Dispara o comando no ViewModel; ele persiste e devolve sucesso/falha.
+    // A View não conhece mais o Repository.
+    final ok = await ref.read(cardFormViewModelProvider.notifier).submit(
           id: widget.card?.id,
-          name: _nameController.text.trim(),
+          name: _nameController.text,
           closingDay: _closingDay,
           dueDay: _dueDay,
         );
-    if (mounted) Navigator.of(context).pop();
+    if (ok && mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).extension<AppTokens>()!;
     final isEditing = widget.card != null;
+
+    // Reage ao estado async do ViewModel.
+    final status = ref.watch(cardFormViewModelProvider);
+    // Erro de persistência vira SnackBar (efeito colateral, fora do build).
+    ref.listen(cardFormViewModelProvider, (prev, next) {
+      if (next.error != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(next.error!)),
+        );
+      }
+    });
 
     return AppScaffold(
       appBar: AppBar(
@@ -92,8 +105,14 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
             ),
             const SizedBox(height: AppSpacing.xl),
             FilledButton.icon(
-              onPressed: _save,
-              icon: const Icon(LucideIcons.check),
+              onPressed: status.saving ? null : _save,
+              icon: status.saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(LucideIcons.check),
               label: Text(isEditing ? 'Salvar' : 'Adicionar'),
               style: FilledButton.styleFrom(
                 backgroundColor: t.accent,

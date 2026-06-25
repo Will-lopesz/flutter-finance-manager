@@ -7,9 +7,8 @@ import '../../core/theme/tokens.dart';
 import '../../core/widgets/app_scaffold.dart';
 import '../../domain/models/credit_card.dart';
 import '../invoices/invoice_detail_screen.dart';
-import '../providers.dart';
 import 'card_form_screen.dart';
-import 'cards_providers.dart';
+import 'cards_list_view_model.dart';
 
 /// Lista de cartões: tap edita, swipe deleta (com confirmação), FAB adiciona.
 /// Itens em superfície sólida (glass é só pra heróis — regra do design system).
@@ -25,7 +24,7 @@ class CardsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Theme.of(context).extension<AppTokens>()!;
-    final cards = ref.watch(cardsProvider);
+    final cards = ref.watch(cardsListViewModelProvider);
 
     return AppScaffold(
       appBar: AppBar(
@@ -102,7 +101,8 @@ class CardsScreen extends ConsumerWidget {
       ),
     );
     if (confirmed == true) {
-      await ref.read(repositoryProvider).deleteCard(card.id);
+      // Comando no ViewModel — a View não conhece mais o Repository.
+      await ref.read(cardsListViewModelProvider.notifier).delete(card.id);
     }
   }
 }
