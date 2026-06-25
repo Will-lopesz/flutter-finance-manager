@@ -40,6 +40,53 @@ final settledPersonsProvider = StreamProvider.family<Set<int>, YearMonth>(
   (ref, cycle) => ref.watch(repositoryProvider).watchSettledPersons(cycle),
 );
 
+/// Todas as faturas com valor do ciclo estão pagas?
+/// `null` enquanto os dados ainda carregam; usado pra decidir o ciclo inicial.
+/// Ciclo sem faturas devolve `false` (não há nada a quitar -> não avança).
+final cycleFullyPaidProvider = Provider.family<bool?, YearMonth>((ref, cycle) {
+  final settings = ref.watch(settingsProvider).value;
+  final cardsA = ref.watch(cardsProvider);
+  final txA = ref.watch(transactionsProvider);
+  final tmplA = ref.watch(recurringTemplatesProvider);
+  final personsA = ref.watch(personsProvider);
+  final incomeA = ref.watch(incomeProvider(cycle));
+  final paidA = ref.watch(paidCardsProvider(cycle));
+  if (settings == null ||
+      !cardsA.hasValue ||
+      !txA.hasValue ||
+      !tmplA.hasValue ||
+      !personsA.hasValue ||
+      !incomeA.hasValue ||
+      !paidA.hasValue) {
+    return null;
+  }
+  final cards = cardsA.value!;
+  final persons = personsA.value!;
+  final paidCards = paidA.value!;
+  final overrides = ref.watch(recurringOverridesProvider(cycle)).value ?? {};
+  final selfId = persons.where((p) => p.isSelf).firstOrNull?.id ?? -1;
+  final invoiceOverrides = <int, Money>{
+    for (final card in cards)
+      if (ref.watch(invoiceOverrideProvider((card.id, cycle))).value
+          case final Money override)
+        card.id: override,
+  };
+  final budget = projectCycle(
+    cycle: cycle,
+    income: incomeA.value!,
+    cards: cards,
+    transactions: txA.value!,
+    recurringTemplates: tmplA.value!,
+    recurringOverrides: overrides,
+    invoiceOverrides: invoiceOverrides,
+    payday: settings.payday,
+    selfPersonId: selfId,
+  );
+  final invoices = budget.invoices.where((i) => !i.total.isZero);
+  if (invoices.isEmpty) return false;
+  return invoices.every((i) => paidCards.contains(i.cardId));
+});
+
 /// Home do app: dashboard por ciclo com PageView horizontal.
 /// Tudo derivado sob demanda via projectCycle — nada persistido.
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -51,6 +98,10 @@ class DashboardScreen extends ConsumerStatefulWidget {
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   final _pageController = PageController(initialPage: _pastCycles);
+
+  /// Já decidimos o ciclo inicial nesta sessão? O avanço pro próximo ciclo
+  /// (quando o atual está todo pago) só acontece uma vez, ao abrir.
+  bool _landed = false;
 
   @override
   void dispose() {
@@ -69,6 +120,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           body: Center(child: CircularProgressIndicator()));
     }
     final current = currentCycle(DateTime.now());
+
+    // Ao abrir: se o ciclo atual já está todo quitado, abre direto no próximo.
+    // Espera os dados carregarem (null) e decide uma única vez.
+    if (!_landed) {
+      final fullyPaid = ref.watch(cycleFullyPaidProvider(current));
+      if (fullyPaid != null) {
+        _landed = true;
+        if (fullyPaid) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _pageController.hasClients) {
+              _pageController.jumpToPage(_pastCycles + 1);
+            }
+          });
+        }
+      }
+    }
 
     return AppScaffold(
       appBar: AppBar(
@@ -218,7 +285,7 @@ class _CyclePage extends ConsumerWidget {
         if (!isPast) ...[
           const SizedBox(height: AppSpacing.md),
           if (ref.watch(goalStatusProvider(cycle)) case final GoalStatus s)
-            _GoalsSummary(status: s),
+            _GoalsSummary(status: s, cycle: cycle),
         ],
         if (!budget.endingReleases.isZero) ...[
           const SizedBox(height: AppSpacing.md),
@@ -358,7 +425,8 @@ class _CyclePage extends ConsumerWidget {
 /// Consome o GoalStatus do goal_calculator; toque abre a tela de Metas.
 class _GoalsSummary extends StatelessWidget {
   final GoalStatus status;
-  const _GoalsSummary({required this.status});
+  final YearMonth cycle;
+  const _GoalsSummary({required this.status, required this.cycle});
 
   @override
   Widget build(BuildContext context) {
@@ -369,7 +437,7 @@ class _GoalsSummary extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(AppSpacing.radiusCard),
         onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const GoalsScreen())),
+            MaterialPageRoute(builder: (_) => GoalsScreen(cycle: cycle))),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
           child: Column(

@@ -17,13 +17,16 @@ import 'goals_providers.dart';
 /// (marco 6× → objetivo 93×). Só pra pessoa isSelf. Edição dos multiplicadores,
 /// saldo-base e âncora do pote. Feedback é visual (v1, sem notificações).
 class GoalsScreen extends ConsumerWidget {
-  const GoalsScreen({super.key});
+  /// Ciclo a exibir. Nulo = ciclo atual (entrada pelo menu).
+  final YearMonth? cycle;
+
+  const GoalsScreen({super.key, this.cycle});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Theme.of(context).extension<AppTokens>()!;
     final settings = ref.watch(settingsProvider).value;
-    final cycle = currentCycle(DateTime.now());
+    final cycle = this.cycle ?? currentCycle(DateTime.now());
     final status = ref.watch(goalStatusProvider(cycle));
 
     if (settings == null || status == null) {
@@ -383,8 +386,12 @@ class _PotCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(
-                'este ciclo em aberto: +${formatBrl(status.openContribution)} '
-                '· fecha ${cycleLabel(cycle.next)}',
+                status.openContribution.isNegative
+                    ? 'este ciclo: ${formatBrl(status.openContribution)} '
+                        '(pago pela reserva) · fecha ${cycleLabel(cycle.next)}'
+                    : 'este ciclo em aberto: '
+                        '+${formatBrl(status.openContribution)} '
+                        '· fecha ${cycleLabel(cycle.next)}',
                 style: TextStyle(color: t.textSecondary, fontSize: 12),
               ),
             ),
