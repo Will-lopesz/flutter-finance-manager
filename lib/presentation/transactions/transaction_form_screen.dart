@@ -298,20 +298,22 @@ class _TransactionFormScreenState
                 ButtonSegment(
                   value: domain.SourceType.reserve,
                   icon: Icon(LucideIcons.shield, size: 16),
-                  label: Text('Reserva'),
+                  label: Text('Saque reserva'),
                 ),
               ],
               selected: {_sourceType},
               onSelectionChanged: (s) => setState(() {
                 _sourceType = s.first;
                 if (_sourceType == domain.SourceType.reserve) {
-                  // Reserva é dinheiro seu, abate do pote: sem origem a escolher,
-                  // sempre seu, à vista, e não é "poupança".
+                  // Saque de reserva é dinheiro seu: sem origem a escolher,
+                  // sempre seu, à vista, e não é "poupança". Default: reserva
+                  // da meta (abate o pote); toggle troca pra externa.
                   _sourceId = 0; // sentinela: reserva não tem id de origem
                   _personId =
                       persons.where((p) => p.isSelf).firstOrNull?.id ?? _personId;
                   _installmentCount = 1;
                   _isSavings = false;
+                  _savingsCountsToGoal = true;
                 } else {
                   _sourceId = null; // origem muda de lista
                 }
@@ -403,7 +405,7 @@ class _TransactionFormScreenState
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
-            // Poupança não se aplica a pagamento pela reserva (já é saída do pote).
+            // Poupança não se aplica a saque de reserva (já é saída de dinheiro).
             if (_sourceType != domain.SourceType.reserve) ...[
               SwitchListTile(
                 value: _isSavings,
@@ -427,6 +429,23 @@ class _TransactionFormScreenState
                   contentPadding: EdgeInsets.zero,
                 ),
             ],
+            // Saque de reserva: de qual reserva saiu o dinheiro.
+            // Ligado = reserva no app (abate o pote das Metas).
+            // Desligado = reserva externa (só registra, não mexe em nada).
+            if (_sourceType == domain.SourceType.reserve)
+              SwitchListTile(
+                value: _savingsCountsToGoal,
+                onChanged: (v) => setState(() => _savingsCountsToGoal = v),
+                title: const Text('Saiu da reserva da meta (no app)'),
+                subtitle: Text(
+                    _savingsCountsToGoal
+                        ? 'Abate do pote de patrimônio (6×/93×).'
+                        : 'Reserva externa (fora do app): só registra, não '
+                            'abate o pote nem entra em nenhum saldo.',
+                    style: TextStyle(color: t.textSecondary, fontSize: 12)),
+                activeTrackColor: t.accent,
+                contentPadding: EdgeInsets.zero,
+              ),
             const SizedBox(height: AppSpacing.sm),
             OutlinedButton.icon(
               onPressed: _pickDate,
@@ -461,9 +480,16 @@ class _TransactionFormScreenState
     final lines = <String>[];
     if (_sourceType == domain.SourceType.reserve) {
       final cycle = cycleForDueDate(_date, payday: payday);
-      lines.add('Abate da reserva de emergência (pote das Metas) · '
-          'ciclo ${_cycleLabel(cycle)}');
-      lines.add('Não entra no "posso gastar" do mês.');
+      if (_savingsCountsToGoal) {
+        lines.add('Saque da reserva da meta · abate o pote de patrimônio · '
+            'ciclo ${_cycleLabel(cycle)}');
+        lines.add('Não entra no "posso gastar" do mês.');
+      } else {
+        lines.add('Saque de reserva externa (fora do app) · '
+            'ciclo ${_cycleLabel(cycle)}');
+        lines.add('Só registro: não abate o pote, não mexe em faturas '
+            'nem no "posso gastar".');
+      }
     } else if (_sourceType == domain.SourceType.account) {
       final cycle = cycleForDueDate(_date, payday: payday);
       lines.add('Sai do ciclo ${_cycleLabel(cycle)}');

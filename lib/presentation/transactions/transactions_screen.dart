@@ -39,7 +39,9 @@ class TransactionsScreen extends ConsumerWidget {
           return accounts.where((a) => a.id == tx.sourceId).firstOrNull?.name ??
               'Conta removida';
         case domain.SourceType.reserve:
-          return 'Reserva de emergência';
+          return tx.savingsCountsToGoal
+              ? 'Saque da reserva (meta)'
+              : 'Saque de reserva externa';
       }
     }
 

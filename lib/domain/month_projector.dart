@@ -162,11 +162,15 @@ CycleBudget projectCycle({
     }
   }
 
-  // Pagamentos com a reserva de emergência: abatem o pote, fora do orçamento
-  // do mês (não entram em gastos, poupança nem faturas). Ciclo pela data.
+  // Saques da reserva de emergência: abatem o pote, fora do orçamento do mês
+  // (não entram em gastos, poupança nem faturas). Ciclo pela data.
+  // Saque de reserva EXTERNA (savingsCountsToGoal=false) é só registro: o
+  // dinheiro veio de uma reserva que não está no app, então não abate o pote
+  // nem entra em nenhum bucket.
   for (final tx in transactions) {
     if (tx.sourceType != SourceType.reserve) continue;
     if (tx.personId != selfPersonId) continue;
+    if (!tx.savingsCountsToGoal) continue;
     if (cycleForDueDate(tx.date, payday: payday) != cycle) continue;
     reserveWithdrawals += tx.amount;
   }
